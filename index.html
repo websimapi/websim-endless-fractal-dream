@@ -42,18 +42,23 @@ const vertexShader = `
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
+  uniform float time;
+  uniform float audioLevel;
   
   void main() {
     vNormal = normalize(normalMatrix * normal);
-    vPosition = position;
+    vec3 modPosition = position;
+    modPosition += normal * sin(time * 2.0 + position.y) * audioLevel * 0.2;
+    vPosition = modPosition;
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(modPosition, 1.0);
   }
 `;
 
 const fragmentShader = `
   uniform float time;
   uniform float audioLevel;
+  uniform float moleculeType;
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
@@ -61,29 +66,33 @@ const fragmentShader = `
   void main() {
     vec3 color = vec3(0.0);
     
-    // Create smooth ripple effect based on audio and position
-    float ripple = sin(length(vPosition) * 1.5 - time * 1.5) * 0.5 + 0.5;
-    ripple *= audioLevel * 0.8; // Reduced audio influence
+    float ripple = sin(length(vPosition) * 2.0 - time * 2.0) * 0.5 + 0.5;
+    ripple *= audioLevel * 0.8;
     
-    // Enhanced normal-based lighting
-    float fresnel = pow(1.0 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
+    float fresnel = pow(1.0 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
     
-    // More subtle holographic effect
-    vec3 baseColor = vec3(
-      vUv.x * 0.3 + 0.2 + sin(time * 0.2) * 0.1,
-      vUv.y * 0.2 + 0.4 + cos(time * 0.3) * 0.1,
-      sin(time * 0.4) * 0.3 + 0.5
+    vec3 moleculeColor = vec3(
+      sin(moleculeType * 1.5) * 0.5 + 0.5,
+      cos(moleculeType * 2.3) * 0.5 + 0.5,
+      sin(moleculeType * 3.7) * 0.5 + 0.5
     );
     
-    // Smooth color blending
-    baseColor += vec3(ripple) * 0.2;
-    baseColor += vec3(fresnel) * 0.4;
+    vec3 baseColor = vec3(
+      vUv.x * 0.4 + 0.3 + sin(time * 0.3) * 0.15,
+      vUv.y * 0.3 + 0.4 + cos(time * 0.4) * 0.15,
+      sin(time * 0.5) * 0.4 + 0.6
+    ) * moleculeColor;
     
-    // Gentler pulse effect
-    float pulse = sin(time * 0.8) * 0.3 + 0.7;
+    baseColor += vec3(ripple) * 0.3;
+    baseColor += vec3(fresnel) * 0.5;
+    
+    float pulse = sin(time * 1.2 + audioLevel * 5.0) * 0.3 + 0.7;
     baseColor *= pulse;
     
-    gl_FragColor = vec4(baseColor, 0.8);
+    float energy = sin(vPosition.x * 10.0 + time) * sin(vPosition.y * 10.0 + time) * 0.1;
+    baseColor += vec3(energy) * audioLevel;
+    
+    gl_FragColor = vec4(baseColor, 0.85);
   }
 `;
 
@@ -97,67 +106,115 @@ let audioContext;
 let analyser;
 let dataArray;
 let fractals = [];
-const MAX_FRACTALS = 50; // Reduced max fractals
+const MAX_FRACTALS = 50;
 
 class FractalObject {
-  constructor() {
-    const geometry = new THREE.IcosahedronGeometry(Math.random() * 1.5 + 0.5, 1);
+  constructor(type = Math.random() * 5.0) {
+    const geometryTypes = [
+      new THREE.IcosahedronGeometry(Math.random() * 1.2 + 0.3, 2),
+      new THREE.TetrahedronGeometry(Math.random() * 1.0 + 0.5, 2),
+      new THREE.OctahedronGeometry(Math.random() * 0.8 + 0.4, 2),
+      new THREE.DodecahedronGeometry(Math.random() * 1.5 + 0.3, 1),
+      new THREE.TorusKnotGeometry(0.5, 0.2, 64, 8)
+    ];
+    
+    const geometry = geometryTypes[Math.floor(type) % geometryTypes.length];
     const material = new THREE.ShaderMaterial({
       vertexShader: vertexShader,
       fragmentShader: fragmentShader,
       uniforms: {
         time: { value: 0.0 },
-        audioLevel: { value: 0.0 }
+        audioLevel: { value: 0.0 },
+        moleculeType: { value: type }
       },
       transparent: true,
       side: THREE.DoubleSide
     });
+    
     this.mesh = new THREE.Mesh(geometry, material);
+    this.type = type;
+    this.energy = Math.random();
+    this.lastAudioLevel = 0;
+    
+    const radius = 10 + Math.random() * 10;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.random() * Math.PI;
+    
     this.mesh.position.set(
-      (Math.random() - 0.5) * 15,
-      (Math.random() - 0.5) * 15,
-      (Math.random() - 0.5) * 15
+      radius * Math.sin(phi) * Math.cos(theta),
+      radius * Math.sin(phi) * Math.sin(theta),
+      radius * Math.cos(phi)
     );
     
-    // Slower rotation speeds
+    this.initBehavior();
+  }
+
+  initBehavior() {
     this.rotationSpeed = {
-      x: (Math.random() - 0.5) * 0.01,
-      y: (Math.random() - 0.5) * 0.01,
-      z: (Math.random() - 0.5) * 0.01
+      x: (Math.random() - 0.5) * 0.008,
+      y: (Math.random() - 0.5) * 0.008,
+      z: (Math.random() - 0.5) * 0.008
     };
     
-    // Slower movement speeds
     this.moveSpeed = {
-      x: (Math.random() - 0.5) * 0.02,
-      y: (Math.random() - 0.5) * 0.02,
-      z: (Math.random() - 0.5) * 0.02
+      x: (Math.random() - 0.5) * 0.015,
+      y: (Math.random() - 0.5) * 0.015,
+      z: (Math.random() - 0.5) * 0.015
     };
     
-    // Add autonomous behavior parameters
     this.autonomyFactor = Math.random();
     this.targetPosition = new THREE.Vector3();
     this.updateTarget();
+    
+    this.interactionRadius = 2 + Math.random() * 3;
+    this.attractionStrength = (Math.random() - 0.5) * 0.02;
   }
 
   updateTarget() {
+    const radius = 15 + Math.random() * 10;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.random() * Math.PI;
+    
     this.targetPosition.set(
-      (Math.random() - 0.5) * 20,
-      (Math.random() - 0.5) * 20,
-      (Math.random() - 0.5) * 20
+      radius * Math.sin(phi) * Math.cos(theta),
+      radius * Math.sin(phi) * Math.sin(theta),
+      radius * Math.cos(phi)
     );
   }
 
-  update(audioData, time) {
-    const average = audioData.reduce((a, b) => a + b) / audioData.length;
-    const scale = 1 + (average / 128) * 0.3; // Reduced scaling
+  interact(other) {
+    if (this === other) return;
     
+    const distance = this.mesh.position.distanceTo(other.mesh.position);
+    if (distance < this.interactionRadius) {
+      const force = (this.interactionRadius - distance) * this.attractionStrength;
+      const direction = new THREE.Vector3()
+        .subVectors(other.mesh.position, this.mesh.position)
+        .normalize();
+      
+      this.mesh.position.add(direction.multiplyScalar(-force));
+    }
+  }
+
+  update(audioData, time) {
+    const freqBand = Math.floor(this.type * (audioData.length / 5)) % audioData.length;
+    const audioLevel = audioData[freqBand] / 255;
+    this.lastAudioLevel = audioLevel;
+    
+    const baseScale = 1 + (this.type * 0.2);
+    const scale = baseScale + audioLevel * 0.4;
     this.mesh.scale.set(scale, scale, scale);
     
-    // Blend between audio-reactive and autonomous movement
-    const audioInfluence = average / 255;
-    const autonomousInfluence = 1 - audioInfluence;
+    this.updateMovement(audioLevel, time);
     
-    // Update position based on both audio and autonomous behavior
+    this.mesh.material.uniforms.time.value = time;
+    this.mesh.material.uniforms.audioLevel.value = audioLevel;
+    
+    this.energy = Math.max(0.1, Math.min(1.0, this.energy + (audioLevel - 0.5) * 0.1));
+  }
+
+  updateMovement(audioLevel, time) {
+    const autonomousInfluence = 1 - audioLevel;
     const direction = new THREE.Vector3().subVectors(this.targetPosition, this.mesh.position);
     
     if (direction.length() < 0.5) {
@@ -166,28 +223,21 @@ class FractalObject {
     
     direction.normalize();
     
-    this.mesh.position.x += (this.moveSpeed.x * audioInfluence + direction.x * 0.02 * autonomousInfluence) * this.autonomyFactor;
-    this.mesh.position.y += (this.moveSpeed.y * audioInfluence + direction.y * 0.02 * autonomousInfluence) * this.autonomyFactor;
-    this.mesh.position.z += (this.moveSpeed.z * audioInfluence + direction.z * 0.02 * autonomousInfluence) * this.autonomyFactor;
+    this.mesh.position.x += (this.moveSpeed.x * audioLevel + direction.x * 0.02 * autonomousInfluence) * this.autonomyFactor;
+    this.mesh.position.y += (this.moveSpeed.y * audioLevel + direction.y * 0.02 * autonomousInfluence) * this.autonomyFactor;
+    this.mesh.position.z += (this.moveSpeed.z * audioLevel + direction.z * 0.02 * autonomousInfluence) * this.autonomyFactor;
     
-    // Slower rotation
-    this.mesh.rotation.x += this.rotationSpeed.x * (0.5 + audioInfluence * 0.5);
-    this.mesh.rotation.y += this.rotationSpeed.y * (0.5 + audioInfluence * 0.5);
-    this.mesh.rotation.z += this.rotationSpeed.z * (0.5 + audioInfluence * 0.5);
-
-    // Update shader uniforms
-    this.mesh.material.uniforms.time.value = time;
-    this.mesh.material.uniforms.audioLevel.value = average / 255;
-
-    // Gentler boundary check
+    this.mesh.rotation.x += this.rotationSpeed.x * (0.5 + audioLevel);
+    this.mesh.rotation.y += this.rotationSpeed.y * (0.5 + audioLevel);
+    this.mesh.rotation.z += this.rotationSpeed.z * (0.5 + audioLevel);
+    
     const bound = 25;
-    if (Math.abs(this.mesh.position.x) > bound) this.mesh.position.x *= -0.8;
-    if (Math.abs(this.mesh.position.y) > bound) this.mesh.position.y *= -0.8;
-    if (Math.abs(this.mesh.position.z) > bound) this.mesh.position.z *= -0.8;
+    if (Math.abs(this.mesh.position.x) > bound) this.mesh.position.x *= -0.9;
+    if (Math.abs(this.mesh.position.y) > bound) this.mesh.position.y *= -0.9;
+    if (Math.abs(this.mesh.position.z) > bound) this.mesh.position.z *= -0.9;
   }
 }
 
-// Lighting
 const ambientLight = new THREE.AmbientLight(0x404040);
 scene.add(ambientLight);
 const pointLight = new THREE.PointLight(0xffffff, 1);
@@ -219,9 +269,15 @@ async function initAudio() {
 }
 
 function addNewFractal() {
-  // Reduced spawn rate
-  if (fractals.length < MAX_FRACTALS && Math.random() < 0.02) {
-    const fractal = new FractalObject();
+  if (!analyser) return;
+  
+  analyser.getByteFrequencyData(dataArray);
+  const avgAudioLevel = dataArray.reduce((a, b) => a + b) / dataArray.length / 255;
+  
+  const spawnThreshold = 0.02 + avgAudioLevel * 0.05;
+  
+  if (fractals.length < MAX_FRACTALS && Math.random() < spawnThreshold) {
+    const fractal = new FractalObject(Math.random() * 5.0);
     scene.add(fractal.mesh);
     fractals.push(fractal);
   }
@@ -232,14 +288,17 @@ function updateFractals(time) {
   
   analyser.getByteFrequencyData(dataArray);
   
-  // Reduced removal rate
-  if (fractals.length > 15 && Math.random() < 0.005) {
+  const avgAudioLevel = dataArray.reduce((a, b) => a + b) / dataArray.length / 255;
+  if (fractals.length > 15 && Math.random() < 0.003 + avgAudioLevel * 0.002) {
     const index = Math.floor(Math.random() * fractals.length);
     scene.remove(fractals[index].mesh);
     fractals.splice(index, 1);
   }
   
-  fractals.forEach(fractal => fractal.update(dataArray, time));
+  fractals.forEach(fractal => {
+    fractal.update(dataArray, time);
+    fractals.forEach(other => fractal.interact(other));
+  });
 }
 
 function animate() {
@@ -250,7 +309,6 @@ function animate() {
   addNewFractal();
   updateFractals(time);
   
-  // Slower camera movement
   camera.position.x = Math.sin(time * 0.08) * 35;
   camera.position.z = Math.cos(time * 0.08) * 35;
   camera.lookAt(scene.position);
