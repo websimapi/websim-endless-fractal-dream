@@ -1,0 +1,180 @@
+<html><head><base href="/" />
+<title>Endless Fractal Dream</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  body { 
+    margin: 0;
+    overflow: hidden;
+    background: #000;
+  }
+  #audioInfo {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    color: #fff;
+    font-family: monospace;
+    z-index: 100;
+  }
+  #startButton {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 20px 40px;
+    font-size: 24px;
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    border: 2px solid #fff;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+  #startButton:hover {
+    background: rgba(255,255,255,0.2);
+  }
+</style>
+</head><body>
+
+<div id="audioInfo">Waiting for audio...</div>
+<button id="startButton">Begin Experience</button>
+
+<script type="module">
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+let audioContext;
+let analyser;
+let dataArray;
+let fractals = [];
+const MAX_FRACTALS = 100;
+
+class FractalObject {
+  constructor() {
+    const geometry = new THREE.IcosahedronGeometry(Math.random() * 2 + 0.5, 1);
+    const material = new THREE.MeshPhongMaterial({
+      color: new THREE.Color(Math.random(), Math.random(), Math.random()),
+      wireframe: true,
+      transparent: true,
+      opacity: 0.8
+    });
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.position.set(
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20
+    );
+    this.rotationSpeed = {
+      x: (Math.random() - 0.5) * 0.02,
+      y: (Math.random() - 0.5) * 0.02,
+      z: (Math.random() - 0.5) * 0.02
+    };
+    this.moveSpeed = {
+      x: (Math.random() - 0.5) * 0.05,
+      y: (Math.random() - 0.5) * 0.05,
+      z: (Math.random() - 0.5) * 0.05
+    };
+  }
+
+  update(audioData) {
+    const average = audioData.reduce((a, b) => a + b) / audioData.length;
+    const scale = 1 + (average / 128) * 0.5;
+    
+    this.mesh.scale.set(scale, scale, scale);
+    this.mesh.rotation.x += this.rotationSpeed.x;
+    this.mesh.rotation.y += this.rotationSpeed.y;
+    this.mesh.rotation.z += this.rotationSpeed.z;
+    
+    this.mesh.position.x += this.moveSpeed.x;
+    this.mesh.position.y += this.moveSpeed.y;
+    this.mesh.position.z += this.moveSpeed.z;
+
+    // Boundary check and wrap around
+    const bound = 30;
+    if (Math.abs(this.mesh.position.x) > bound) this.mesh.position.x *= -0.9;
+    if (Math.abs(this.mesh.position.y) > bound) this.mesh.position.y *= -0.9;
+    if (Math.abs(this.mesh.position.z) > bound) this.mesh.position.z *= -0.9;
+  }
+}
+
+// Lighting
+const ambientLight = new THREE.AmbientLight(0x404040);
+scene.add(ambientLight);
+const pointLight = new THREE.PointLight(0xffffff, 1);
+pointLight.position.set(10, 10, 10);
+scene.add(pointLight);
+
+camera.position.z = 30;
+
+async function initAudio() {
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const response = await fetch('Pixel Dreams - Track 1 - Sonauto (1).wav');
+  const arrayBuffer = await response.arrayBuffer();
+  const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+  
+  const source = audioContext.createBufferSource();
+  source.buffer = audioBuffer;
+  
+  analyser = audioContext.createAnalyser();
+  analyser.fftSize = 256;
+  source.connect(analyser);
+  analyser.connect(audioContext.destination);
+  
+  dataArray = new Uint8Array(analyser.frequencyBinCount);
+  source.start(0);
+  source.loop = true;
+  
+  document.getElementById('startButton').style.display = 'none';
+  animate();
+}
+
+function addNewFractal() {
+  if (fractals.length < MAX_FRACTALS && Math.random() < 0.05) {
+    const fractal = new FractalObject();
+    scene.add(fractal.mesh);
+    fractals.push(fractal);
+  }
+}
+
+function updateFractals() {
+  if (!analyser) return;
+  
+  analyser.getByteFrequencyData(dataArray);
+  
+  // Remove random fractals
+  if (fractals.length > 20 && Math.random() < 0.01) {
+    const index = Math.floor(Math.random() * fractals.length);
+    scene.remove(fractals[index].mesh);
+    fractals.splice(index, 1);
+  }
+  
+  fractals.forEach(fractal => fractal.update(dataArray));
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  
+  addNewFractal();
+  updateFractals();
+  
+  // Camera movement
+  camera.position.x = Math.sin(Date.now() * 0.0001) * 35;
+  camera.position.z = Math.cos(Date.now() * 0.0001) * 35;
+  camera.lookAt(scene.position);
+  
+  renderer.render(scene, camera);
+}
+
+// Event Listeners
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.getElementById('startButton').addEventListener('click', initAudio);
+</script>
+
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body></html>
