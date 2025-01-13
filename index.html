@@ -1,5 +1,5 @@
 <html><head><base href="/" />
-<title>Endless Fractal Dream - Void Space</title>
+<title>Endless Fractal Dream - Void Space HD</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <style>
   body { 
@@ -38,59 +38,108 @@
 <button id="startButton">Begin Experience</button>
 
 <script type="module">
+// Enhanced shader with more detail and patterns
 const vertexShader = `
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
-  
+  varying float vNoise;
+
   void main() {
     vNormal = normalize(normalMatrix * normal);
     vPosition = position;
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    
+    // Add vertex displacement based on position
+    float displacement = sin(position.x * 10.0) * cos(position.y * 10.0) * sin(position.z * 10.0) * 0.1;
+    vec3 newPosition = position + normal * displacement;
+    
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(newPosition, 1.0);
   }
 `;
 
 const fragmentShader = `
   uniform float time;
   uniform float audioLevel;
+  uniform float audioHigh;
+  uniform float audioMid;
+  uniform float audioLow;
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
-  
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
   void main() {
     vec3 color = vec3(0.0);
     
-    // Enhanced ripple effect with multiple frequencies
-    float ripple1 = sin(length(vPosition) * 2.0 - time * 2.0) * 0.5 + 0.5;
-    float ripple2 = cos(length(vPosition) * 3.0 - time * 1.5) * 0.3 + 0.5;
-    float ripple = mix(ripple1, ripple2, sin(time * 0.5) * 0.5 + 0.5) * audioLevel;
+    // Enhanced multi-layered ripple effect
+    float ripple1 = sin(length(vPosition) * 2.0 - time * 2.0 + audioHigh) * 0.5 + 0.5;
+    float ripple2 = cos(length(vPosition) * 3.0 - time * 1.5 + audioMid) * 0.3 + 0.5;
+    float ripple3 = sin(length(vPosition) * 4.0 - time * 1.0 + audioLow) * 0.2 + 0.5;
+    float ripple = mix(mix(ripple1, ripple2, 0.5), ripple3, 0.3) * audioLevel;
     
-    // Enhanced fresnel effect with color variation
+    // Advanced fresnel effect with spectrum-based coloring
     float fresnel = pow(1.0 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
-    vec3 fresnelColor = vec3(sin(time * 0.3), cos(time * 0.4), sin(time * 0.5)) * fresnel;
+    vec3 fresnelColor = vec3(
+      sin(time * 0.3 + audioHigh) * 0.5 + 0.5,
+      cos(time * 0.4 + audioMid) * 0.5 + 0.5,
+      sin(time * 0.5 + audioLow) * 0.5 + 0.5
+    ) * fresnel;
     
-    // Holographic effect with temporal distortion
-    vec3 baseColor = vec3(
-      vUv.x * 0.5 + sin(time * 0.2) * 0.2,
-      vUv.y * 0.3 + cos(time * 0.3) * 0.4,
-      sin(time * 0.5) * 0.5 + 0.5
-    );
+    // Complex holographic patterns
+    float pattern = 0.0;
+    for(float i = 1.0; i < 4.0; i++) {
+      vec2 uv = vUv * 4.0 * i + time * 0.1;
+      pattern += noise(uv) / i;
+    }
     
-    // Void space effect
-    float voidPattern = sin(vPosition.x * 10.0 + time) * 
-                       cos(vPosition.y * 8.0 - time) * 
-                       sin(vPosition.z * 6.0 + time * 0.5);
+    // Dynamic void space effect
+    float voidPattern = 0.0;
+    for(float i = 1.0; i < 5.0; i++) {
+      float scale = i * 2.0;
+      voidPattern += sin(vPosition.x * scale + time + audioHigh) * 
+                     cos(vPosition.y * scale - time + audioMid) * 
+                     sin(vPosition.z * scale + time * 0.5 + audioLow) / i;
+    }
+    
     vec3 voidColor = vec3(0.1, 0.05, 0.2) * (voidPattern * 0.5 + 0.5);
     
-    // Combine all effects
+    // Frequency-based color modulation
+    vec3 freqColor = vec3(audioLow, audioMid, audioHigh) * 0.5;
+    
+    // Combine all effects with smooth transitions
+    vec3 baseColor = mix(
+      vec3(pattern * 0.5 + 0.5),
+      freqColor,
+      audioLevel * 0.5
+    );
+    
     baseColor += vec3(ripple) * 0.3;
     baseColor += fresnelColor * 0.5;
     baseColor += voidColor;
     
-    // Dynamic pulse effect based on audio
-    float pulse = sin(time) * 0.5 + 0.5;
+    // Dynamic pulse and glow
+    float pulse = sin(time + audioLevel * 5.0) * 0.5 + 0.5;
     baseColor *= 0.8 + pulse * audioLevel * 0.8;
+    
+    // Add subtle color correction
+    baseColor = pow(baseColor, vec3(0.8)); // Gamma correction
     
     gl_FragColor = vec4(baseColor, 0.8);
   }
@@ -99,38 +148,76 @@ const fragmentShader = `
 const voidSpaceShader = `
   uniform float time;
   uniform float audioLevel;
+  uniform float audioHigh;
+  uniform float audioMid;
+  uniform float audioLow;
   varying vec2 vUv;
-  
+
   float random(vec2 st) {
     return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
   }
-  
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(random(i), random(i + vec2(1.0, 0.0)), f.x),
+      mix(random(i + vec2(0.0, 1.0)), random(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  float fbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    for(float i = 0.0; i < 6.0; i++) {
+      value += amplitude * noise(p * frequency);
+      amplitude *= 0.5;
+      frequency *= 2.0;
+    }
+    return value;
+  }
+
   void main() {
     vec2 uv = vUv * 2.0 - 1.0;
     float t = time * 0.5;
     
-    // Create void space effect
+    // Enhanced void space effect with multiple layers
     float dist = length(uv);
     float angle = atan(uv.y, uv.x);
     
     float pattern = 0.0;
-    for(float i = 0.0; i < 3.0; i++) {
-      float offset = i * 0.1;
-      pattern += sin(dist * 10.0 - t + offset) * 
-                 cos(angle * 8.0 + t * 0.5) *
-                 sin(dist * 15.0 + t * 0.2);
+    for(float i = 0.0; i < 5.0; i++) {
+      float offset = i * 0.2;
+      pattern += fbm(uv * (1.0 + i) + vec2(cos(t + offset), sin(t + offset)));
     }
     
-    // Add nebula-like effect
-    float nebula = random(uv + vec2(cos(t), sin(t)));
-    pattern += nebula * audioLevel;
+    // Dynamic nebula effect
+    float nebula = fbm(uv * 3.0 + vec2(t * 0.1));
+    nebula *= fbm(uv * 2.0 - vec2(t * 0.15));
     
-    vec3 color = vec3(0.1, 0.05, 0.2) + 
-                 pattern * vec3(0.2, 0.4, 0.6) * audioLevel;
+    // Frequency-reactive patterns
+    float freqPattern = 
+      sin(dist * 10.0 * audioHigh) +
+      cos(angle * 8.0 * audioMid) +
+      sin(dist * 15.0 * audioLow);
     
-    gl_FragColor = vec4(color, 0.5);
+    // Combine effects
+    vec3 color = vec3(0.1, 0.05, 0.2) +
+                 pattern * vec3(0.2, 0.4, 0.6) * audioLevel +
+                 nebula * vec3(0.3, 0.2, 0.4) * audioMid +
+                 freqPattern * vec3(0.2, 0.3, 0.5) * audioHigh;
+                 
+    // Add subtle color correction
+    color = pow(color, vec3(0.8));
+    
+    gl_FragColor = vec4(color, 0.7);
   }
 `;
+
+// Rest of the code remains the same as the current page, but update the shader uniforms:
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -144,14 +231,16 @@ let dataArray;
 let fractals = [];
 const MAX_FRACTALS = 100;
 
-// Add void space background
-const voidGeometry = new THREE.SphereGeometry(200, 32, 32);
+const voidGeometry = new THREE.SphereGeometry(200, 64, 64); // Increased resolution
 const voidMaterial = new THREE.ShaderMaterial({
   vertexShader: vertexShader,
   fragmentShader: voidSpaceShader,
   uniforms: {
     time: { value: 0.0 },
-    audioLevel: { value: 0.0 }
+    audioLevel: { value: 0.0 },
+    audioHigh: { value: 0.0 },
+    audioMid: { value: 0.0 },
+    audioLow: { value: 0.0 }
   },
   side: THREE.BackSide,
   transparent: true
@@ -162,9 +251,9 @@ scene.add(voidSphere);
 class FractalObject {
   constructor() {
     const geometryTypes = [
-      new THREE.IcosahedronGeometry(Math.random() * 2 + 0.5, 1),
-      new THREE.TorusKnotGeometry(Math.random() * 1 + 0.5, 0.2, 64, 8),
-      new THREE.OctahedronGeometry(Math.random() * 2 + 0.5, 1)
+      new THREE.IcosahedronGeometry(Math.random() * 2 + 0.5, 2),
+      new THREE.TorusKnotGeometry(Math.random() * 1 + 0.5, 0.2, 128, 16),
+      new THREE.OctahedronGeometry(Math.random() * 2 + 0.5, 2)
     ];
     
     const geometry = geometryTypes[Math.floor(Math.random() * geometryTypes.length)];
@@ -173,7 +262,10 @@ class FractalObject {
       fragmentShader: fragmentShader,
       uniforms: {
         time: { value: 0.0 },
-        audioLevel: { value: 0.0 }
+        audioLevel: { value: 0.0 },
+        audioHigh: { value: 0.0 },
+        audioMid: { value: 0.0 },
+        audioLow: { value: 0.0 }
       },
       transparent: true,
       side: THREE.DoubleSide
@@ -200,6 +292,12 @@ class FractalObject {
     const average = audioData.reduce((a, b) => a + b) / audioData.length;
     const scale = 1 + (average / 128) * 0.5;
     
+    // Calculate frequency bands
+    const thirds = Math.floor(audioData.length / 3);
+    const lowEnd = audioData.slice(0, thirds).reduce((a, b) => a + b) / thirds / 255;
+    const midRange = audioData.slice(thirds, thirds * 2).reduce((a, b) => a + b) / thirds / 255;
+    const highEnd = audioData.slice(thirds * 2).reduce((a, b) => a + b) / thirds / 255;
+    
     this.mesh.scale.set(scale, scale, scale);
     this.mesh.rotation.x += this.rotationSpeed.x;
     this.mesh.rotation.y += this.rotationSpeed.y;
@@ -211,6 +309,9 @@ class FractalObject {
 
     this.mesh.material.uniforms.time.value = time;
     this.mesh.material.uniforms.audioLevel.value = average / 255;
+    this.mesh.material.uniforms.audioLow.value = lowEnd;
+    this.mesh.material.uniforms.audioMid.value = midRange;
+    this.mesh.material.uniforms.audioHigh.value = highEnd;
 
     const bound = 30;
     if (Math.abs(this.mesh.position.x) > bound) this.mesh.position.x *= -0.9;
@@ -263,8 +364,17 @@ function updateFractals(time) {
   analyser.getByteFrequencyData(dataArray);
   const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
   
+  // Calculate frequency bands
+  const thirds = Math.floor(dataArray.length / 3);
+  const lowEnd = dataArray.slice(0, thirds).reduce((a, b) => a + b) / thirds / 255;
+  const midRange = dataArray.slice(thirds, thirds * 2).reduce((a, b) => a + b) / thirds / 255;
+  const highEnd = dataArray.slice(thirds * 2).reduce((a, b) => a + b) / thirds / 255;
+  
   voidSphere.material.uniforms.time.value = time;
   voidSphere.material.uniforms.audioLevel.value = average / 255;
+  voidSphere.material.uniforms.audioLow.value = lowEnd;
+  voidSphere.material.uniforms.audioMid.value = midRange;
+  voidSphere.material.uniforms.audioHigh.value = highEnd;
   
   if (fractals.length > 20 && Math.random() < 0.01) {
     const index = Math.floor(Math.random() * fractals.length);
