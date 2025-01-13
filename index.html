@@ -1,4 +1,4 @@
-<html><head><base href="/" />
+<html><head><base href="/">
 <title>Endless Fractal Dream</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <style>
@@ -37,8 +37,7 @@
 <div id="audioInfo">Waiting for audio...</div>
 <button id="startButton">Begin Experience</button>
 
-<script type="module">
-const vertexShader = `
+<script type="module">const vertexShader = `
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
@@ -51,18 +50,24 @@ const vertexShader = `
     vec3 modPosition = position;
     float displacement = sin(time * 2.0 + position.y) * audioLevel * 0.2;
     displacement += sin(position.x * 4.0 + time) * energy * 0.1;
+    float energyWave = sin(position.x * 5.0 + position.y * 5.0 + time * 2.0) * energy * 0.15;
+    displacement += energyWave;
+
+    float audioDisplacement = sin(time * 4.0 + length(position)) * audioLevel * 0.3;
+    displacement += audioDisplacement;
     modPosition += normal * displacement;
     vPosition = modPosition;
     vUv = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(modPosition, 1.0);
   }
 `;
-
 const fragmentShader = `
   uniform float time;
   uniform float audioLevel;
   uniform float moleculeType;
   uniform float energy;
+  uniform float collisionTime;
+  uniform float collisionIntensity;
   varying vec3 vNormal;
   varying vec3 vPosition;
   varying vec2 vUv;
@@ -99,258 +104,242 @@ const fragmentShader = `
     
     baseColor *= 1.0 + energy * 0.3;
     
+    float collisionEffect = smoothstep(0.0, 1.0, 1.0 - (time - collisionTime) * 2.0) * collisionIntensity;
+    baseColor += vec3(1.0, 0.8, 0.4) * collisionEffect;
+
+    float glowPulse = sin(time * 2.0 + audioLevel * 5.0) * 0.5 + 0.5;
+    vec3 glowColor = vec3(
+      sin(moleculeType * 2.1) * 0.5 + 0.5,
+      cos(moleculeType * 1.7) * 0.5 + 0.5,
+      sin(moleculeType * 3.3) * 0.5 + 0.5
+    );
+    baseColor += glowColor * glowPulse * energy * 0.3;
+
+    float enhancedFresnel = pow(1.0 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 5.0);
+    baseColor += glowColor * enhancedFresnel * audioLevel;
+    
     gl_FragColor = vec4(baseColor, 0.85 + energy * 0.15);
   }
 `;
-
+const customGeometries = {
+  crystal: () => {
+    const geo = new THREE.BufferGeometry();
+    const vertices = new Float32Array([0, 1, 0, 1, -1, 1, -1, -1, 1, 0, 1, 0, -1, -1, 1, -1, -1, -1, 0, 1, 0, -1, -1, -1, 1, -1, -1, 0, 1, 0, 1, -1, -1, 1, -1, 1, -1, -1, -1, 1, -1, 1, -1, -1, 1, -1, -1, -1, 1, -1, -1, 1, -1, 1]);
+    geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    geo.computeVertexNormals();
+    return geo;
+  },
+  spikeBall: () => {
+    const geo = new THREE.SphereGeometry(0.5, 32, 32);
+    const spikes = 15;
+    for (let i = 0; i < spikes; i++) {
+      const spike = new THREE.ConeGeometry(0.1, 0.4, 8);
+      spike.translate(0, 0.5, 0);
+      spike.rotateFromVector(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize());
+      geo.merge(spike);
+    }
+    return geo;
+  }
+};
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({
+  antialias: true
+});
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
-
 let audioContext;
 let analyser;
 let dataArray;
 let fractals = [];
-const MAX_FRACTALS = 35; // Reduced from 50
-
+const MAX_FRACTALS = 35;
 class FractalObject {
   constructor(type = Math.random() * 5.0) {
-    const geometryTypes = [
-      new THREE.IcosahedronGeometry(Math.random() * 1.2 + 0.3, 3),
-      new THREE.TetrahedronGeometry(Math.random() * 1.0 + 0.5, 3),
-      new THREE.OctahedronGeometry(Math.random() * 0.8 + 0.4, 3),
-      new THREE.DodecahedronGeometry(Math.random() * 1.5 + 0.3, 2),
-      new THREE.TorusKnotGeometry(0.5, 0.2, 128, 16)
-    ];
-    
+    const geometryTypes = [new THREE.IcosahedronGeometry(Math.random() * 1.2 + 0.3, 3), new THREE.TetrahedronGeometry(Math.random() * 1.0 + 0.5, 3), new THREE.OctahedronGeometry(Math.random() * 0.8 + 0.4, 3), new THREE.DodecahedronGeometry(Math.random() * 1.5 + 0.3, 2), new THREE.TorusKnotGeometry(0.5, 0.2, 128, 16), customGeometries.crystal(), customGeometries.spikeBall()];
     const geometry = geometryTypes[Math.floor(type) % geometryTypes.length];
     const material = new THREE.ShaderMaterial({
       vertexShader: vertexShader,
       fragmentShader: fragmentShader,
       uniforms: {
-        time: { value: 0.0 },
-        audioLevel: { value: 0.0 },
-        moleculeType: { value: type },
-        energy: { value: 0.0 }
+        time: {
+          value: 0.0
+        },
+        audioLevel: {
+          value: 0.0
+        },
+        moleculeType: {
+          value: type
+        },
+        energy: {
+          value: 0.0
+        },
+        collisionTime: {
+          value: 0.0
+        },
+        collisionIntensity: {
+          value: 0.0
+        }
       },
       transparent: true,
       side: THREE.DoubleSide
     });
-    
     this.mesh = new THREE.Mesh(geometry, material);
     this.type = type;
     this.energy = Math.random();
     this.lastAudioLevel = 0;
     this.interactionCount = 0;
-    
     const radius = 10 + Math.random() * 15;
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.random() * Math.PI;
-    
-    this.mesh.position.set(
-      radius * Math.sin(phi) * Math.cos(theta),
-      radius * Math.sin(phi) * Math.sin(theta),
-      radius * Math.cos(phi)
-    );
-    
+    this.mesh.position.set(radius * Math.sin(phi) * Math.cos(theta), radius * Math.sin(phi) * Math.sin(theta), radius * Math.cos(phi));
     this.initBehavior();
   }
-
   initBehavior() {
     this.rotationSpeed = {
-      x: (Math.random() - 0.5) * 0.004, // Slowed down rotation
+      x: (Math.random() - 0.5) * 0.004,
       y: (Math.random() - 0.5) * 0.004,
       z: (Math.random() - 0.5) * 0.004
     };
-    
     this.moveSpeed = {
-      x: (Math.random() - 0.5) * 0.008, // Slowed down movement
+      x: (Math.random() - 0.5) * 0.008,
       y: (Math.random() - 0.5) * 0.008,
       z: (Math.random() - 0.5) * 0.008
     };
-    
     this.autonomyFactor = Math.random();
     this.targetPosition = new THREE.Vector3();
     this.updateTarget();
-    
     this.interactionRadius = 3 + Math.random() * 4;
     this.attractionStrength = (Math.random() - 0.5) * 0.015;
   }
-
   updateTarget() {
     const radius = 15 + Math.random() * 15;
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.random() * Math.PI;
-    
-    this.targetPosition.set(
-      radius * Math.sin(phi) * Math.cos(theta),
-      radius * Math.sin(phi) * Math.sin(theta),
-      radius * Math.cos(phi)
-    );
+    this.targetPosition.set(radius * Math.sin(phi) * Math.cos(theta), radius * Math.sin(phi) * Math.sin(theta), radius * Math.cos(phi));
   }
-
-  interact(other) {
+  interact(other, time) {
     if (this === other) return;
-    
     const distance = this.mesh.position.distanceTo(other.mesh.position);
     if (distance < this.interactionRadius) {
       const force = (this.interactionRadius - distance) * this.attractionStrength;
-      const direction = new THREE.Vector3()
-        .subVectors(other.mesh.position, this.mesh.position)
-        .normalize();
-      
-      this.mesh.position.add(direction.multiplyScalar(-force));
-      
-      // Energy exchange during interaction
+      const direction = new THREE.Vector3().subVectors(other.mesh.position, this.mesh.position).normalize();
+      const combinedEnergy = this.energy + other.energy;
+      const energyRatio = this.energy / combinedEnergy;
+      const repulsion = Math.sin(time * 2) * 0.5 + 0.5;
+      const finalForce = force * (repulsion > energyRatio ? 1 : -1);
+      this.mesh.position.add(direction.multiplyScalar(-finalForce));
       const energyTransfer = (this.energy - other.energy) * 0.1;
-      this.energy -= energyTransfer;
-      other.energy += energyTransfer;
-      
+      const lossToEnvironment = 0.05 * Math.abs(energyTransfer);
+      this.energy -= energyTransfer + lossToEnvironment;
+      other.energy += energyTransfer - lossToEnvironment;
+      this.mesh.material.uniforms.collisionTime.value = time;
+      this.mesh.material.uniforms.collisionIntensity.value = Math.abs(finalForce);
       this.interactionCount++;
       if (this.interactionCount > 10) {
-        this.interactionRadius *= 0.95; // Gradually reduce interaction radius
+        this.interactionRadius *= 0.95;
         this.interactionCount = 0;
       }
     }
   }
-
   update(audioData, time) {
     const freqBand = Math.floor(this.type * (audioData.length / 5)) % audioData.length;
     const audioLevel = audioData[freqBand] / 255;
     this.lastAudioLevel = audioLevel;
-    
-    const baseScale = 1 + (this.type * 0.2);
+    const baseScale = 1 + this.type * 0.2;
     const scale = baseScale + audioLevel * 0.4 + this.energy * 0.2;
     this.mesh.scale.set(scale, scale, scale);
-    
     this.updateMovement(audioLevel, time);
-    
     this.mesh.material.uniforms.time.value = time;
     this.mesh.material.uniforms.audioLevel.value = audioLevel;
     this.mesh.material.uniforms.energy.value = this.energy;
-    
-    // More complex energy evolution
     const energyChange = (audioLevel - 0.5) * 0.1 + (Math.random() - 0.5) * 0.02;
     this.energy = Math.max(0.1, Math.min(1.0, this.energy + energyChange));
   }
-
   updateMovement(audioLevel, time) {
     const autonomousInfluence = (1 - audioLevel) * (1 + this.energy * 0.5);
     const direction = new THREE.Vector3().subVectors(this.targetPosition, this.mesh.position);
-    
     if (direction.length() < 0.5 || Math.random() < 0.01) {
       this.updateTarget();
     }
-    
     direction.normalize();
-    
     const movementSpeed = 0.02 * (1 + this.energy * 0.5);
-    
     this.mesh.position.x += (this.moveSpeed.x * audioLevel + direction.x * movementSpeed * autonomousInfluence) * this.autonomyFactor;
     this.mesh.position.y += (this.moveSpeed.y * audioLevel + direction.y * movementSpeed * autonomousInfluence) * this.autonomyFactor;
     this.mesh.position.z += (this.moveSpeed.z * audioLevel + direction.z * movementSpeed * autonomousInfluence) * this.autonomyFactor;
-    
     const rotationFactor = 0.5 + audioLevel + this.energy * 0.3;
     this.mesh.rotation.x += this.rotationSpeed.x * rotationFactor;
     this.mesh.rotation.y += this.rotationSpeed.y * rotationFactor;
     this.mesh.rotation.z += this.rotationSpeed.z * rotationFactor;
-    
     const bound = 30;
     if (Math.abs(this.mesh.position.x) > bound) this.mesh.position.x *= -0.9;
     if (Math.abs(this.mesh.position.y) > bound) this.mesh.position.y *= -0.9;
     if (Math.abs(this.mesh.position.z) > bound) this.mesh.position.z *= -0.9;
   }
 }
-
 const ambientLight = new THREE.AmbientLight(0x404040);
 scene.add(ambientLight);
 const pointLight = new THREE.PointLight(0xffffff, 1);
 pointLight.position.set(10, 10, 10);
 scene.add(pointLight);
-
 camera.position.z = 30;
-
 async function initAudio() {
   audioContext = new (window.AudioContext || window.webkitAudioContext)();
   const response = await fetch('Pixel Dreams - Track 1 - Sonauto (1).wav');
   const arrayBuffer = await response.arrayBuffer();
   const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-  
   const source = audioContext.createBufferSource();
   source.buffer = audioBuffer;
-  
   analyser = audioContext.createAnalyser();
   analyser.fftSize = 256;
   source.connect(analyser);
   analyser.connect(audioContext.destination);
-  
   dataArray = new Uint8Array(analyser.frequencyBinCount);
   source.start(0);
   source.loop = true;
-  
   document.getElementById('startButton').style.display = 'none';
   animate();
 }
-
 function addNewFractal() {
   if (!analyser) return;
-  
   analyser.getByteFrequencyData(dataArray);
   const avgAudioLevel = dataArray.reduce((a, b) => a + b) / dataArray.length / 255;
-  
-  // Significantly reduced spawn rate
   const spawnThreshold = 0.01 + avgAudioLevel * 0.02;
-  
   if (fractals.length < MAX_FRACTALS && Math.random() < spawnThreshold) {
     const fractal = new FractalObject(Math.random() * 5.0);
     scene.add(fractal.mesh);
     fractals.push(fractal);
   }
 }
-
 function updateFractals(time) {
   if (!analyser) return;
-  
   analyser.getByteFrequencyData(dataArray);
-  
   const avgAudioLevel = dataArray.reduce((a, b) => a + b) / dataArray.length / 255;
   if (fractals.length > 10 && Math.random() < 0.002 + avgAudioLevel * 0.001) {
     const index = Math.floor(Math.random() * fractals.length);
     scene.remove(fractals[index].mesh);
     fractals.splice(index, 1);
   }
-  
   fractals.forEach(fractal => {
     fractal.update(dataArray, time);
     fractals.forEach(other => fractal.interact(other));
   });
 }
-
 function animate() {
   requestAnimationFrame(animate);
-  
   const time = performance.now() * 0.001;
-  
   addNewFractal();
   updateFractals(time);
-  
   camera.position.x = Math.sin(time * 0.05) * 35;
   camera.position.z = Math.cos(time * 0.05) * 35;
   camera.lookAt(scene.position);
-  
   renderer.render(scene, camera);
 }
-
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
-
-document.getElementById('startButton').addEventListener('click', initAudio);
-</script>
+document.getElementById('startButton').addEventListener('click', initAudio);</script>
 
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body></html>
