@@ -38,9 +38,52 @@
 <button id="startButton">Begin Experience</button>
 
 <script type="module">
+const vertexShader = `
+  varying vec3 vNormal;
+  varying vec3 vPosition;
+  varying vec2 vUv;
+  
+  void main() {
+    vNormal = normalize(normalMatrix * normal);
+    vPosition = position;
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const fragmentShader = `
+  uniform float time;
+  uniform float audioLevel;
+  varying vec3 vNormal;
+  varying vec3 vPosition;
+  varying vec2 vUv;
+  
+  void main() {
+    vec3 color = vec3(0.0);
+    
+    // Create ripple effect based on audio
+    float ripple = sin(length(vPosition) * 2.0 - time * 2.0) * 0.5 + 0.5;
+    ripple *= audioLevel;
+    
+    // Add normal-based lighting
+    float fresnel = pow(1.0 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
+    
+    // Create holographic effect
+    vec3 baseColor = vec3(vUv.x * 0.5 + 0.2, vUv.y * 0.3 + 0.4, sin(time * 0.5) * 0.5 + 0.5);
+    baseColor += vec3(ripple) * 0.3;
+    baseColor += vec3(fresnel) * 0.5;
+    
+    // Pulse effect
+    float pulse = sin(time) * 0.5 + 0.5;
+    baseColor *= 0.8 + pulse * 0.4;
+    
+    gl_FragColor = vec4(baseColor, 0.8);
+  }
+`;
+
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-const renderer = new THREE.WebGLRenderer();
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
@@ -53,11 +96,15 @@ const MAX_FRACTALS = 100;
 class FractalObject {
   constructor() {
     const geometry = new THREE.IcosahedronGeometry(Math.random() * 2 + 0.5, 1);
-    const material = new THREE.MeshPhongMaterial({
-      color: new THREE.Color(Math.random(), Math.random(), Math.random()),
-      wireframe: true,
+    const material = new THREE.ShaderMaterial({
+      vertexShader: vertexShader,
+      fragmentShader: fragmentShader,
+      uniforms: {
+        time: { value: 0.0 },
+        audioLevel: { value: 0.0 }
+      },
       transparent: true,
-      opacity: 0.8
+      side: THREE.DoubleSide
     });
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.position.set(
@@ -77,7 +124,7 @@ class FractalObject {
     };
   }
 
-  update(audioData) {
+  update(audioData, time) {
     const average = audioData.reduce((a, b) => a + b) / audioData.length;
     const scale = 1 + (average / 128) * 0.5;
     
@@ -89,6 +136,10 @@ class FractalObject {
     this.mesh.position.x += this.moveSpeed.x;
     this.mesh.position.y += this.moveSpeed.y;
     this.mesh.position.z += this.moveSpeed.z;
+
+    // Update shader uniforms
+    this.mesh.material.uniforms.time.value = time;
+    this.mesh.material.uniforms.audioLevel.value = average / 255;
 
     // Boundary check and wrap around
     const bound = 30;
@@ -137,36 +188,36 @@ function addNewFractal() {
   }
 }
 
-function updateFractals() {
+function updateFractals(time) {
   if (!analyser) return;
   
   analyser.getByteFrequencyData(dataArray);
   
-  // Remove random fractals
   if (fractals.length > 20 && Math.random() < 0.01) {
     const index = Math.floor(Math.random() * fractals.length);
     scene.remove(fractals[index].mesh);
     fractals.splice(index, 1);
   }
   
-  fractals.forEach(fractal => fractal.update(dataArray));
+  fractals.forEach(fractal => fractal.update(dataArray, time));
 }
 
 function animate() {
   requestAnimationFrame(animate);
   
+  const time = performance.now() * 0.001; // Convert to seconds
+  
   addNewFractal();
-  updateFractals();
+  updateFractals(time);
   
   // Camera movement
-  camera.position.x = Math.sin(Date.now() * 0.0001) * 35;
-  camera.position.z = Math.cos(Date.now() * 0.0001) * 35;
+  camera.position.x = Math.sin(time * 0.1) * 35;
+  camera.position.z = Math.cos(time * 0.1) * 35;
   camera.lookAt(scene.position);
   
   renderer.render(scene, camera);
 }
 
-// Event Listeners
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
