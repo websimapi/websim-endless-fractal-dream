@@ -135,8 +135,17 @@ const customGeometries = {
     for (let i = 0; i < spikes; i++) {
       const spike = new THREE.ConeGeometry(0.1, 0.4, 8);
       spike.translate(0, 0.5, 0);
-      spike.rotateFromVector(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize());
-      geo.merge(spike);
+      const dir = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() - 0.5, 
+        Math.random() - 0.5
+      ).normalize();
+      const quaternion = new THREE.Quaternion();
+      quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir);
+      spike.applyQuaternion(quaternion);
+      
+      const spikeMesh = new THREE.Mesh(spike);
+      geo.merge(spikeMesh.geometry, spikeMesh.matrix);
     }
     return geo;
   }
